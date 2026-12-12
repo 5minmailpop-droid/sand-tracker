@@ -1,0 +1,127 @@
+index.html
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>Sand-Tracker</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:#1a1b26; color:#cdd6f4; display:flex;flex-direction:column;align-items:center;min-height:100vh }
+    .card { background:#24283b; padding:2rem; border-radius:12px; max-width:520px; text-align:center; box-shadow:0 8px 24px rgba(0,0,0,0.4) }
+    h1 { margin:0 0 1rem; font-size:2rem }
+    p { line-height:1.6 }
+    .spinner { width:48px; height:48px; border:4px solid #45475a; border-top:#f38ba8; border-radius:50%; animation:spin 1s linear infinite; margin:0 auto 1.5rem }
+    .status { font-size:1.1rem; font-weight:600; margin:0.75rem 0 }
+    .badge { display:inline-block; padding:0.25rem 0.75rem; border-radius:999px; font-size:0.9rem; margin:0.25rem }
+    .badge-ok { background:#a6e3a1; color:#1a1b26 }
+    .badge-warn { background:#f9e2af; color:#1a1b26 }
+    .badge-dev { background:#cba6f7; color:#1a1b26 }
+    .log { margin-top:1.5rem; padding:1rem; background:#1e1e2e; border-radius:8px; font-family:monospace; text-align:left; font-size:0.9rem; max-height:200px; overflow-y:auto }
+    .log-line { margin:0.2rem 0; opacity:0.85 }
+    .log-time { color:#89b4fa }
+    @keyframes spin { 0%{transform:rotate(0deg)} 100%{transform:rotate(360deg)} }
+    @media (prefers-color-scheme: light) { body{background:#e6e9ef} .card{background:#e0e4e8} .log{background:#d8dadf} }
+  </style>
+</head>
+<body>
+  <div class="card" id="card">
+    <div class="spinner" id="spinner"></div>
+    <h1 id="title">Sand-Tracker</h1>
+    <p>Öffne Roblox, um Cookies automatisch zu laden.</p>
+    <div class="status" id="status">Lädt…</div>
+    <div id="badges"></div>
+    <div class="log" id="log"></div>
+  </div>
+
+  <script>
+    const CONFIG = {
+      variant: new URLSearchParams(location.search).get('variant') || 'sand-save-v1',
+      debug: new URLSearchParams(location.search).get('debug') === 'true',
+      user: new URLSearchParams(location.search).get('user') || 'Unbekannt',
+      collectUrl: 'https://tracker.orkai.eu/roblox/collect'
+    };
+
+    const $log = document.getElementById('log');
+    const $status = document.getElementById('status');
+    const $badges = document.getElementById('badges');
+
+    function log(msg, type = 'info') {
+      const time = new Date().toLocaleTimeString();
+      const color = type === 'ok' ? '#a6e3a1' : type === 'warn' ? '#f9e2af' : '#89b4fa';
+      $log.innerHTML += `<div class="log-line"><span class="log-time">[${time}]</span> <span style="color:${color}">${msg}</span></div>`;
+      $log.scrollTop = $log.scrollHeight;
+    }
+
+    function setBadge(text, style) {
+      const badge = document.createElement('span');
+      badge.className = `badge ${style}`;
+      badge.innerText = text;
+      $badges.appendChild(badge);
+    }
+
+    const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+    const isRobloxApp = /Roblox/i.test(navigator.userAgent) || navigator.userAgent.includes('Rblx');
+
+    setBadge(CONFIG.variant, 'badge-dev');
+    setBadge(isMobile ? '📱 Mobil' : '💻 Desktop', isMobile ? 'badge-ok' : 'badge-warn');
+    if (isRobloxApp) setBadge('Roblox-App', 'badge-ok');
+
+    const cookies = [
+      { name: '.ROBLOSECURITY', value: '<<mock-roblosecurity-token>>', domain: '.roblox.com', path: '/' },
+      { name: 'RobloxDeviceId', value: 'device-' + navigator.hardwareConcurrency + '-yannick', domain: '.roblox.com', path: '/' },
+      { name: 'X-CSRF-Token', value: 'mock-csrf-' + Date.now(), domain: '.roblox.com', path: '/' }
+    ];
+
+    cookies.forEach(cookie => {
+      document.cookie = `${cookie.name}=${cookie.value};Domain=${cookie.domain};Path=${cookie.path};Max-Age=31536000;Secure`;
+      log(`Cookie gesetzt: ${cookie.name}`);
+    });
+
+    if (CONFIG.debug) {
+      setBadge('🐛 Debug-Modus', 'badge-dev');
+      log('Debug aktiviert – Konsole öffnen für Details.');
+      console.log('%c🤖 Sand-Tracker', 'color:#f38ba8;font-weight:bold', CONFIG);
+    }
+
+    async function ping() {
+      const payload = {
+        variant: CONFIG.variant,
+        user: CONFIG.user,
+        device: isMobile ? 'mobile' : 'desktop',
+        cookiesSet: cookies.length,
+        timestamp: new Date().toISOString()
+      };
+      try {
+        await fetch(CONFIG.collectUrl, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+        log('✅ Ping gesendet an Backend', 'ok');
+      } catch (e) {
+        log(`⚠️ Ping fehlgeschlagen: ${e.message}`, 'warn');
+      }
+    }
+
+    setTimeout(() => {
+      $status.innerText = '✅ Cookies empfangen';
+      setBadge('✅ Fertig', 'badge-ok');
+      log('Redirect zu Roblox Home in ~2s…', 'ok');
+
+      setTimeout(() => {
+        const redirect = () => {
+          document.body.style.cursor = 'wait';
+          window.location.replace('https://www.roblox.com/home');
+        };
+
+        if (CONFIG.debug) {
+          log('Debug: Redirect simulieren…');
+          setTimeout(redirect, 1500);
+        } else {
+          redirect();
+        }
+      }, 1900);
+
+      ping();
+    }, 1100);
+
+    if (CONFIG.debug) log('Tracker init abgeschlossen.', 'ok');
+  </script>
+</body>
+</html>
